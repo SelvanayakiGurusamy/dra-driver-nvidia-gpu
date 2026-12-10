@@ -575,17 +575,15 @@ func (d *driver) deviceHealthEvents(ctx context.Context) {
 				continue
 			}
 
-			// NOTE: We only log an error on publish failure and do not retry.
-			// If this publish fails, our in-memory health update succeeds but the
-			// ResourceSlice in the API server remains stale and still advertises the
-			// now-unhealthy device as allocatable. Until a later publish succeeds,
-			// the scheduler and other consumers will continue to see the unhealthy
-			// device as available, and new pods may be placed onto hardware we know
-			// is unusable. If publishes continue to fail (e.g., API server issues),
-			// the cluster can remain in this inconsistent state indefinitely.
-			// This is a temporary compromise while device taints/tolerations (KEP-5055)
-			// are available as a Beta feature. An interim improvement could be adding
-			// a retry/backoff or switch to patch updates instead of full republish.
+			// NOTE: A publish failure here is only logged, without a retry, because
+			// API server errors do not surface here. The ResourceSlices were already
+			// published at startup, so PublishResources only hands the new resources
+			// to the helper's ResourceSlice controller and returns. The controller
+			// writes them asynchronously, reports failed writes to the plugin's error
+			// handler, and retries them with rate-limited backoff until the tainted
+			// device is published (see TestResourceSliceTaintPublishedAfterAPIFailures).
+			// Until that write succeeds, the scheduler can still see the device
+			// without the taint.
 			klog.V(4).Infof("Republishing ResourceSlice: %d device(s) tainted with %s=%q (effect=%s)",
 				len(event.Devices), taint.Key, taint.Value, taint.Effect)
 
